@@ -1,0 +1,65 @@
+# SAS to Python Translation Mapping
+# Add new patterns here as we discover them
+
+patterns:
+  proc_means:
+    description: "PROC MEANS with mean/std"
+    sas_pattern: "proc means data=.* var=.* output out=.* mean=mean std=std"
+    python_template: "stats = {df}[{var}].agg(['mean', 'std']).to_frame().T"
+    confidence: 0.8
+
+  retain_sum:
+    description: "RETAIN with cumulative sum"
+    sas_pattern: "retain .* 0;.*if .* then .* \\+ .*"
+    python_template: "{df}['running_total'] = {df}['actual'].cumsum()"
+    confidence: 0.7
+
+  array_do_loop:
+    description: "Array with DO loop for column processing"
+    sas_pattern: "array .*\\{.*\\}.*do i = 1 to dim"
+    python_template: "{df}[cols] = {df}[cols].clip(lower=0)"
+    confidence: 0.6
+
+  proc_sql_left_join:
+    description: "PROC SQL left join"
+    sas_pattern: "proc sql.*create table.*left join"
+    python_template: "final_df = pd.merge(a, b, how='left', on=join_key)"
+    confidence: 0.75
+
+  macro_definition:
+    description: "Basic %macro to def"
+    sas_pattern: "%macro (\\w+)"
+    python_template: "def {name}({params}):"
+    confidence: 0.9
+
+# Few-shot examples (we can grow this)
+few_shot_examples:
+  - sas: "%macro proc_stats(indata=, outdata=, var=); proc means data=&indata noprint; var &var; output out=&outdata mean=mean std=std; run; %mend;"
+    python: |
+      def proc_stats(indata: pd.DataFrame, var: str):
+          stats = indata[var].agg(['mean', 'std']).to_frame().T
+          return stats
+
+  - sas: |
+      data work.complex_analysis;
+          set sashelp.prdsale;
+          retain running_total 0;
+          array prod_sales{4} actual predict forecasted_actual forecast;
+          if region = 'EAST' then running_total + actual;
+          do i = 1 to dim(prod_sales);
+              if prod_sales{i} < 0 then prod_sales{i} = 0;
+          end;
+          drop i;
+      run;
+    python: |
+      def complex_analysis(df: pd.DataFrame) -> pd.DataFrame:
+          df = df.copy()
+          # Running total for EAST region
+          df['running_total'] = df.loc[df['region'] == 'EAST', 'actual'].cumsum()
+          df['running_total'] = df['running_total'].fillna(0)
+          
+          # Array equivalent - clip negative values
+          sales_cols = ['actual', 'predict', 'forecasted_actual', 'forecast']
+          df[sales_cols] = df[sales_cols].clip(lower=0)
+          
+          return df
